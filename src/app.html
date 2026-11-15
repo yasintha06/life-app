@@ -353,7 +353,7 @@ const COLLS=["accounts","shifts","payments","loans","entries","tasks","habits","
 const S={};COLLS.forEach(c=>S[c]=[]);
 const loaded=new Set();
 const ready=()=>loaded.size>=COLLS.length;
-let settings={...DEF},dayS={...DAYDEF},rentS={amount:400,card:null,day:15},settleS={from:null},budgets={},studyS={done:{},exam:{}};
+let settings={...DEF},dayS={...DAYDEF},rentS={amount:400,card:null,day:15},settleS={from:null},habitList=[{k:"vit",n:"Vitamins"},{k:"fish",n:"Fish oil"}],budgets={},studyS={done:{},exam:{}};
 let db=null,canWrite=true,dirty=false;
 const today=todayStr();
 const TABS=[["today","Today"],["shifts","Shifts"],["money","Money"],["chat","Assistant"],["more","More"]];
@@ -596,7 +596,8 @@ function viewToday(){
     h("b",{},title),h("span",{},sub));
   out.push(h("div",{class:"habits"},
     habitBtn("med",`Meditation`,`${dayS.medMins} min · streak ${dayN(streak(S.habits,"med",today))}`),
-    habitBtn("read",`Reading`,`${dayS.readMins} min · ${dayS.book} · streak ${dayN(streak(S.habits,"read",today))}`)));
+    habitBtn("read",`Reading`,`${dayS.readMins} min · ${dayS.book} · streak ${dayN(streak(S.habits,"read",today))}`),
+    ...habitList.map(x=>habitBtn(x.k,x.n,`streak ${dayN(streak(S.habits,x.k,today))}`))));
   // timeline
   const items=[];
   items.push({t:wake,el:h("li",{},h("span",{class:"tm"},wake),h("span",{class:"tx"},"Wake up"))});
@@ -689,7 +690,7 @@ function viewHabits(){
     const n=days.filter(d=>(getLocal("habits/"+d)||{})[k]).length;
     return h("div",{class:"card"},h("h2",{},label),h("div",{class:"meta"},`${n} of last 28 days · streak ${dayN(streak(S.habits,k,today))}`),g);
   };
-  return[row("med",`Meditation, ${dayS.medMins} min a day`),row("read",`Reading, ${dayS.readMins} min a day`),
+  return[row("med",`Meditation, ${dayS.medMins} min a day`),row("read",`Reading, ${dayS.readMins} min a day`),...habitList.map(x=>row(x.k,x.n)),
     h("div",{class:"meta"},`Book: ${dayS.book}. Change it in Settings.`)];
 }
 
@@ -1337,6 +1338,11 @@ function viewSettings(){
   const body=h("div",{class:"card"},h("h2",{},"Pay"),
     h("div",{class:"two"},f("set-rate","Sam's rate per hour £",settings.samRate,{inputmode:"decimal"}),f("set-rob","Electrician day £",settings.robDay,{inputmode:"decimal"})),
     f("set-travel","Travel minutes before a shift",settings.travel,{inputmode:"numeric"}),
+    h("h2",{},"Daily habits"),
+    ...habitList.map(x=>h("div",{class:"two",style:"align-items:center"},h("div",{},x.n),h("button",{class:"btn ghost small",type:"button",disabled:!canWrite,onclick:()=>wSet("settings/habitlist",{list:habitList.filter(y=>y.k!==x.k)},"Removed habit: "+x.n)},"Remove"))),
+    field("New habit",inp("set-newhab","",{maxlength:"40",placeholder:"e.g. Vitamins"})),
+    h("button",{class:"btn ghost",type:"button",disabled:!canWrite,onclick:()=>{const n=$("set-newhab").value.trim();if(!n)return;wSet("settings/habitlist",{list:[...habitList,{k:"h"+Date.now().toString(36),n}]},"Added habit: "+n)}},"Add habit"),
+    h("div",{class:"meta"},"Habits show on Today with a tick and a streak. Removing one keeps its past ticks."),
     h("h2",{},"Rent"),
     h("div",{class:"two"},f("set-rent","Monthly rent £",rentS.amount,{inputmode:"decimal"}),f("set-rentday","Due day of month",rentS.day,{inputmode:"numeric"})),
     field("Pay the rest from",(()=>{const sel=h("select",{id:"set-rentcard"},h("option",{value:""},"Choose bank or card"));accKeys(["bank","card"]).forEach(([k,n])=>{const o=h("option",{value:k},n);if(k===rentS.card)o.selected=true;sel.append(o)});return sel})()),
@@ -1355,7 +1361,7 @@ function viewSettings(){
       const ok2=await wSet("settings/day",{wake:g("set-wake")||DAYDEF.wake,bed:g("set-bed")||DAYDEF.bed,book:g("set-book").trim()||DAYDEF.book,medMins:m,readMins:rd},"Day settings");
       st.textContent=ok1&&ok2&&ok3?"Settings saved.":"";
     }},"Save settings"):null,st);
-  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 8 Nov, with rent and Wednesday cards")];
+  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 15 Nov, with habits")];
 }
 
 /* =================== MARKETING =================== */
@@ -1605,7 +1611,7 @@ render(true);
       S[c]=snap.docs.map(d=>({id:d.id,...d.data()}));
       if(c==="settings"){
         const g=id=>stripId(S.settings.find(x=>x.id===id))||{};
-        settings={...DEF,...g("pay")};dayS={...DAYDEF,...g("day")};rentS={amount:400,card:null,day:15,...g("rent")};settleS={from:null,...g("settle")};budgets=g("budgets");const st=g("study");studyS={done:st.done||{},exam:st.exam||{}};
+        settings={...DEF,...g("pay")};dayS={...DAYDEF,...g("day")};rentS={amount:400,card:null,day:15,...g("rent")};settleS={from:null,...g("settle")};habitList=Array.isArray(g("habitlist").list)?g("habitlist").list:[{k:"vit",n:"Vitamins"},{k:"fish",n:"Fish oil"}];budgets=g("budgets");const st=g("study");studyS={done:st.done||{},exam:st.exam||{}};
       }
       loaded.add(c);if(ready()){render();if(!rolled)rollover()}
     },()=>{loaded.add(c);setStatus("Lost connection to your data. Reload the page.",true);render()});

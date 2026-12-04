@@ -526,6 +526,12 @@ function toggleTask(t){const orig=docOf("tasks",t.id);if(!orig)return;
 let rolled=false;
 async function rollover(){
   if(rolled||!db||!canWrite)return;rolled=true;
+  if(!S.settings.some(x=>x.id==="cleanup1")){
+    const gone=S.tasks.filter(t=>String(t.id).startsWith("mk-")||t.tag==="Job hunt"||/marketing|apply|application|electrician|accenture/i.test(t.text||""));
+    for(const t of gone)await rawDel("tasks/"+t.id);
+    await rawSet("settings/cleanup1",{done:true,date:today,removed:gone.length});
+    S.tasks=S.tasks.filter(t=>!gone.some(g=>g.id===t.id));
+  }
   for(const t of S.tasks.filter(t=>t.repeat!=="daily"&&!t.done&&t.date<today)){const{id,...r}=t;await rawSet("tasks/"+id,{...r,date:today,movedFrom:t.movedFrom||t.date})}
 }
 function dayInfo(d){const x=getLocal("days/"+d)||{};return{wake:x.wake||dayS.wake,bed:x.bed||dayS.bed}}
@@ -754,14 +760,15 @@ function viewShifts(){
     h("div",{class:"meta",style:"text-align:center;margin-top:-8px"},"Weeks ending in this month, Monday to Sunday"),
     h("div",{class:"tiles"},
       vtile("Expected this month",fmtP(samP+robP+sideP),`${hrs(H)} hours at Sam's`,true),
-      vtile("Sam's pay",fmtP(samP)),vtile("Electrician",fmtP(robP)),vtile("Side jobs",fmtP(sideP)))];
+      vtile("Sam's pay",fmtP(samP)),...(robP>0||S.payments.some(p=>p.source==="rob")?[vtile("Electrician",fmtP(robP))]:[]),vtile("Side jobs",fmtP(sideP)))];
   const b=alloc.balance;
-  const robLine=b>0?h("div",{class:"owedrow"},h("div",{},"Rob owes you"),h("div",{class:"big"},fmtP(b))):
+  const robUsed=alloc.earned>0||b!==0||S.payments.some(p=>p.source==="rob");
+  const robLine=!robUsed?null:b>0?h("div",{class:"owedrow"},h("div",{},"Rob owes you"),h("div",{class:"big"},fmtP(b))):
     b<0?h("div",{class:"owedrow"},h("div",{},"Advance: you owe Rob"),h("div",{class:"big",style:"color:var(--warn)"},fmtP(-b))):
     h("div",{class:"owedrow"},h("div",{},"Rob"),h("div",{class:"big"},alloc.earned?"All paid":"Nothing yet"));
   const robPays=S.payments.filter(p=>p.source==="rob").sort((a,b2)=>a.date<b2.date?1:-1);
   const owed=h("div",{class:"card"},h("h2",{},"Money owed to you"),robLine,
-    canWrite?h("div",{class:"actions"},h("button",{class:"btn small",type:"button",onclick:openRobPay},"Rob paid me"),h("button",{class:"btn small ghost",type:"button",onclick:()=>go("owings")},"Lendings and owings")):null);
+    canWrite?h("div",{class:"actions"},robUsed&&b>0?h("button",{class:"btn small",type:"button",onclick:openRobPay},"Rob paid me"):null,h("button",{class:"btn small ghost",type:"button",onclick:()=>go("owings")},"Lendings and owings")):null);
   ow.jobs.forEach(s=>owed.append(h("div",{class:"owedrow"},h("div",{},`${JOBS[s.job].label}, ${fmtShort(s.date)}`,h("div",{class:"hint"},fmtP(toP(s.amount))+" pending")),
     canWrite?h("button",{class:"btn small ghost",type:"button",onclick:()=>openJobPaid(s)},"Mark paid"):null)));
   if(ow.samP>0)owed.append(h("div",{class:"owedrow"},h("div",{},"Sam's pay waiting",h("div",{class:"hint"},`${ow.samW.length} finished week${ow.samW.length>1?"s":""} not yet recorded`)),h("div",{class:"big"},fmtP(ow.samP))));
@@ -780,7 +787,7 @@ function openShift(date,ex){
   const st={job:ex?ex.job:"sam_night",start:ex?.start||"",hours:ex?.hours??"",extra:ex?.extra??"",early:ex?.early??"",amount:ex?.amount??"",note:ex?.note||""};
   const touched={start:isEdit,hours:isEdit,amount:isEdit};
   const err=h("div",{class:"err",role:"alert"});
-  const jobSel=sel("f-job",Object.entries(JOBS).map(([k,v])=>[k,v.label]),st.job);
+  const jobSel=sel("f-job",Object.entries(JOBS).filter(([k])=>k!=="electrician"||st.job==="electrician").map(([k,v])=>[k,v.label]),st.job);
   const dateIn=inp("f-date",ex?.date||date,{type:"date"});
   const startIn=inp("f-start",st.start,{type:"time"}),hoursIn=inp("f-hours",st.hours,{inputmode:"decimal"});
   const extraIn=inp("f-extra",st.extra,{inputmode:"decimal",placeholder:"0"}),earlyIn=inp("f-early",st.early,{inputmode:"decimal",placeholder:"0"});
@@ -1336,7 +1343,7 @@ function viewSettings(){
   const st=h("div",{class:"status"});
   const f=(id,label,val,extra)=>field(label,inp(id,val,extra));
   const body=h("div",{class:"card"},h("h2",{},"Pay"),
-    h("div",{class:"two"},f("set-rate","Sam's rate per hour £",settings.samRate,{inputmode:"decimal"}),f("set-rob","Electrician day £",settings.robDay,{inputmode:"decimal"})),
+    f("set-rate","Sam's rate per hour £",settings.samRate,{inputmode:"decimal"}),
     f("set-travel","Travel minutes before a shift",settings.travel,{inputmode:"numeric"}),
     h("h2",{},"Daily habits"),
     ...habitList.map(x=>h("div",{class:"two",style:"align-items:center"},h("div",{},x.n),h("button",{class:"btn ghost small",type:"button",disabled:!canWrite,onclick:()=>wSet("settings/habitlist",{list:habitList.filter(y=>y.k!==x.k)},"Removed habit: "+x.n)},"Remove"))),
@@ -1352,7 +1359,7 @@ function viewSettings(){
     f("set-book","Book you're reading",dayS.book,{maxlength:"80"}),
     h("div",{class:"two"},f("set-med","Meditation minutes",dayS.medMins,{inputmode:"numeric"}),f("set-read","Reading minutes",dayS.readMins,{inputmode:"numeric"})),
     canWrite?h("button",{class:"btn",type:"button",onclick:async()=>{
-      const g=id=>$(id).value,r=num(g("set-rate")),d=num(g("set-rob")),t=num(g("set-travel")),m=num(g("set-med")),rd=num(g("set-read"));
+      const g=id=>$(id).value,r=num(g("set-rate")),d=settings.robDay>0?settings.robDay:75,t=num(g("set-travel")),m=num(g("set-med")),rd=num(g("set-read"));
       if(!(r>0)||!(d>0)||!(t>=0)||!(m>0)||!(rd>0)){st.textContent="Check the numbers: they must be above zero.";return}
       const ra=num(g("set-rent")),rdy=num(g("set-rentday")),rc=$("set-rentcard").value;
       if(ra!==null&&(!(ra>0)||!(rdy>=1&&rdy<=28)||!rc)){st.textContent="Rent: enter an amount, a due day from 1 to 28, and a bank or card. Or clear the amount.";return}
@@ -1361,7 +1368,7 @@ function viewSettings(){
       const ok2=await wSet("settings/day",{wake:g("set-wake")||DAYDEF.wake,bed:g("set-bed")||DAYDEF.bed,book:g("set-book").trim()||DAYDEF.book,medMins:m,readMins:rd},"Day settings");
       st.textContent=ok1&&ok2&&ok3?"Settings saved.":"";
     }},"Save settings"):null,st);
-  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 15 Nov, with habits")];
+  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 4 Dec, cleaned up")];
 }
 
 /* =================== MARKETING =================== */
@@ -1408,12 +1415,11 @@ function viewMarketing(){
 
 /* =================== MORE =================== */
 const PAGES=[["today","Today","Plan, free time, habits"],["week","Week","Tasks and shifts by day"],["habits","Habits","Meditation and reading"],
-  ["shifts","Shifts and Pay","Hours, Sam's pay check, Rob"],["money","Money","Spending, transfers, budgets"],["earnings","Earnings","What you received"],
+  ["shifts","Shifts and Pay","Hours, Sam's pay check"],["money","Money","Spending, transfers, budgets"],["earnings","Earnings","What you received"],
   ["banks","Cash & Banks","Balances now"],["cards","Credit Cards","Owed, limits, due days"],["savings","Savings","In each bank"],
   ["owings","Lendings","Who owes who"],["budgets","Budgets","Monthly limits"],["biz","Businesses","Zeilan Paradise, Zeilan Apparel"],
-  ["study","Cloud Studies","AZ-900, AZ-104, AZ-305"],["jobs","Job Applications","Company, role, status"],
-  ["review","Weekly Review","Your week in numbers"],["summary","Monthly Summary","Earned, spent, Sri Lanka"],
-  ["chat","Assistant","Type and it logs for you"],["backup","Backup","Download or restore"],["settings","Settings","Rates, times, book"],["marketing","Marketing","Zeilan Paradise 4-week plan"]];
+  ["study","Cloud Studies","AZ-900, AZ-104, AZ-305"],  ["review","Weekly Review","Your week in numbers"],["summary","Monthly Summary","Earned, spent, Sri Lanka"],
+  ["chat","Assistant","Type and it logs for you"],["backup","Backup","Download or restore"],["settings","Settings","Rates, times, book"]];
 function viewMore(){
   const out=[h("div",{class:"links"},PAGES.map(([k,t,s])=>h("button",{class:"link",type:"button",onclick:()=>go(k)},h("b",{},t),h("small",{},s))))];
   if(UNDO.length)out.push(h("div",{class:"card"},h("h2",{},"Recent changes"),h("ul",{class:"list"},UNDO.slice(-8).reverse().map(u=>h("li",{class:"row"},h("div",{class:"name"},u.label)))),

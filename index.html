@@ -679,7 +679,7 @@ async function rollover(){
     await rawSet("settings/cleanup1",{done:true,date:today,removed:gone.length});
     S.tasks=S.tasks.filter(t=>!gone.some(g=>g.id===t.id));
   }
-  for(const t of S.tasks.filter(t=>t.repeat!=="daily"&&!t.done&&t.date<today)){const{id,...r}=t;await rawSet("tasks/"+id,{...r,date:today,movedFrom:t.movedFrom||t.date})}
+  for(const t of S.tasks.filter(t=>t.repeat!=="daily"&&!t.done&&!t.noRoll&&t.date<today)){const{id,...r}=t;await rawSet("tasks/"+id,{...r,date:today,movedFrom:t.movedFrom||t.date})}
 }
 function dayInfo(d){const x=getLocal("days/"+d)||{};return{wake:x.wake||dayS.wake,bed:x.bed||dayS.bed}}
 function settleCard(){
@@ -1471,7 +1471,9 @@ function viewBackup(){
     const data=picked;if(!data){st.textContent="Choose a backup file first, then wait for 'File loaded'.";return}
     restore.disabled=true;let n=0,fail=0;restoreNote="Restoring… please wait";st.textContent=restoreNote;
     for(const c of COLLS){for(const d of(data.data[c]||[])){if(!d||!d.id)continue;const ok=await rawSet(c+"/"+d.id,stripId(d));ok?n++:fail++;if(n%20===0){restoreNote=`Restoring… ${n}`;st.textContent=restoreNote}}}
-    restoreNote=`Restored ${n} items${fail?`, ${fail} failed`:""}. Check Today, Shifts and Money.`;st.textContent=restoreNote;document.querySelectorAll(".status").forEach(e=>e.textContent=restoreNote);restore.disabled=false;
+    let gone=0;
+    if(Array.isArray(data.replace)&&data.replace.includes("tasks")){const keep=new Set((data.data.tasks||[]).map(d=>d.id));for(const t of S.tasks.filter(t=>!keep.has(t.id))){if(await rawDel("tasks/"+t.id))gone++}}
+    restoreNote=`Restored ${n} items${gone?`, removed ${gone} old tasks`:""}${fail?`, ${fail} failed`:""}. Check Today, Shifts and Money.`;st.textContent=restoreNote;document.querySelectorAll(".status").forEach(e=>e.textContent=restoreNote);restore.disabled=false;
   };
   return[h("div",{class:"card"},h("h2",{},"Download a backup"),
       h("div",{class:"meta"},last?`Last backup: ${fmtDay(last)}.`:"No backup yet. Do one every week or two, and keep the file somewhere safe like Google Drive."),
@@ -1515,7 +1517,7 @@ function viewSettings(){
       const ok2=await wSet("settings/day",{wake:g("set-wake")||DAYDEF.wake,bed:g("set-bed")||DAYDEF.bed,book:g("set-book").trim()||DAYDEF.book,medMins:m,readMins:rd},"Day settings");
       st.textContent=ok1&&ok2&&ok3?"Settings saved.":"";
     }},"Save settings"):null,st);
-  return[body,window.lifeSignOut?h("button",{class:"btn ghost",type:"button",onclick:window.lifeSignOut},"Sign out"):null,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 4 Dec, cleaned up")];
+  return[body,window.lifeSignOut?h("button",{class:"btn ghost",type:"button",onclick:window.lifeSignOut},"Sign out"):null,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 27 Dec, with plan")];
 }
 
 /* =================== MARKETING =================== */

@@ -532,6 +532,10 @@ async function rollover(){
     await rawSet("settings/cleanup1",{done:true,date:today,removed:gone.length});
     S.tasks=S.tasks.filter(t=>!gone.some(g=>g.id===t.id));
   }
+  if(!S.settings.some(x=>x.id==="cleanup2")){
+    for(const x of S.study.slice())await rawDel("study/"+x.id);
+    await rawSet("settings/cleanup2",{done:true,date:today});
+  }
   for(const t of S.tasks.filter(t=>t.repeat!=="daily"&&!t.done&&!t.noRoll&&t.date<today)){const{id,...r}=t;await rawSet("tasks/"+id,{...r,date:today,movedFrom:t.movedFrom||t.date})}
 }
 function dayInfo(d){const x=getLocal("days/"+d)||{};return{wake:x.wake||dayS.wake,bed:x.bed||dayS.bed}}
@@ -1284,8 +1288,7 @@ function viewReview(){
   return[monthNav(`${fmtShort(days[0])} – ${fmtShort(days[6])}`,()=>{reviewWs=addDays(reviewWs,-7);render(true)},()=>{reviewWs=addDays(reviewWs,7);render(true)}),
     h("div",{class:"tiles"},vtile("Sam's hours",hrs(w.samH)+" h",`Should pay ${fmtP(w.samP)}`),vtile("Received",fmtP(recv)),vtile("Spent",fmtP(spent)),
       vtile("Sri Lanka sent",fmtP(sum(sl.map(e=>toP(e.amount)))),sl.length?fmtRs(sum(sl.map(e=>e.lkr))):null),
-      vtile("Tasks done",`${tk.filter(t=>t.done).length} of ${tk.length}`),vtile("Meditation",`${hab("med")} of 7`),vtile("Reading",`${hab("read")} of 7`),
-      vtile("Studied",hm(sum(S.study.filter(x=>inW(x.date)).map(x=>x.mins)))),vtile("Applications",String(S.jobs.filter(j=>inW(j.date)).length))),
+      vtile("Tasks done",`${tk.filter(t=>t.done).length} of ${tk.length}`),vtile("Meditation",`${hab("med")} of 7`),vtile("Reading",`${hab("read")} of 7`)),
     h("div",{class:"card"},h("h2",{},"Your review"),ta("good","What went well"),ta("bad","What didn't go well"),ta("next","Focus for next week"),h("div",{class:"meta"},"Saved when you leave each box."))];
 }
 function viewSummary(){
@@ -1370,7 +1373,7 @@ function viewSettings(){
       const ok2=await wSet("settings/day",{wake:g("set-wake")||DAYDEF.wake,bed:g("set-bed")||DAYDEF.bed,book:g("set-book").trim()||DAYDEF.book,medMins:m,readMins:rd},"Day settings");
       st.textContent=ok1&&ok2&&ok3?"Settings saved.":"";
     }},"Save settings"):null,st);
-  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 27 Dec, with plan")];
+  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 27 Dec, plan, no Cloud Studies")];
 }
 
 /* =================== MARKETING =================== */
@@ -1420,7 +1423,7 @@ const PAGES=[["today","Today","Plan, free time, habits"],["week","Week","Tasks a
   ["shifts","Shifts and Pay","Hours, Sam's pay check"],["money","Money","Spending, transfers, budgets"],["earnings","Earnings","What you received"],
   ["banks","Cash & Banks","Balances now"],["cards","Credit Cards","Owed, limits, due days"],["savings","Savings","In each bank"],
   ["owings","Lendings","Who owes who"],["budgets","Budgets","Monthly limits"],["biz","Businesses","Zeilan Paradise, Zeilan Apparel"],
-  ["study","Cloud Studies","AZ-900, AZ-104, AZ-305"],  ["review","Weekly Review","Your week in numbers"],["summary","Monthly Summary","Earned, spent, Sri Lanka"],
+  ["review","Weekly Review","Your week in numbers"],["summary","Monthly Summary","Earned, spent, Sri Lanka"],
   ["chat","Assistant","Type and it logs for you"],["backup","Backup","Download or restore"],["settings","Settings","Rates, times, book"]];
 function viewMore(){
   const out=[h("div",{class:"links"},PAGES.map(([k,t,s])=>h("button",{class:"link",type:"button",onclick:()=>go(k)},h("b",{},t),h("small",{},s))))];

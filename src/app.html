@@ -609,11 +609,14 @@ function gymNext(d=today){
 }
 function gymCard(d=today){
   const g=gymDoc(d),P=plansG(),pl=P.find(p=>p.k===g.plan);
-  let line,sub;
-  if(g.plan==="rest"){line="Gym: rest day";sub=null}
-  else if(pl){const dn=pl.ex.filter((e,i)=>((g.sets||{})[pl.k]||[])[i]>=e.sets).length;line=d===today?`Gym today: ${pl.n}`:`Gym: ${pl.n}`;sub=g.done?"Workout finished":`${dn} of ${pl.ex.length} exercises done`}
-  else{line="Gym";sub=`${d===today?"Not chosen today":"Not chosen yet"}. Next up: ${gymNext(d).n}`}
-  return h("button",{class:"link",type:"button",onclick:()=>go("gym")},h("b",{},line),sub?h("small",{},sub):null);
+  let sub;
+  if(g.plan==="rest")sub="Rest day";
+  else if(pl){const dn=pl.ex.filter((e,i)=>((g.sets||{})[pl.k]||[])[i]>=e.sets).length;sub=g.done?`${pl.n}: finished`:`${pl.n}: ${dn} of ${pl.ex.length} exercises done`}
+  else sub=`Not chosen. Next up: ${gymNext(d).n}`;
+  const pick=(k,label)=>h("button",{class:g.plan===k?"btn small":"btn ghost small",type:"button",disabled:!canWrite,onclick:()=>setGym(d,{plan:g.plan===k?"":k,done:false,...(g.plan===k?{}:{})},g.plan===k?"Gym: cleared":"Gym: "+label)},label);
+  return h("div",{class:"card"},h("div",{class:"exrow"},h("b",{},"Gym"),h("span",{class:"hint"},sub)),
+    h("div",{class:"btns"},...P.map(p=>pick(p.k,p.n)),pick("rest","Rest")),
+    pl?h("button",{class:"btn small",type:"button",onclick:()=>go("gym")},g.done?"Open workout":"Start / open workout"):null);
 }
 function viewGym(){
   const d=dayView,g=gymDoc(d),P=plansG(),pl=P.find(p=>p.k===g.plan),wts=getLocal("settings/gymw")||{};
@@ -670,7 +673,7 @@ function viewToday(){
     vtile("Free time",hm(plan.free),`After shifts, travel and tasks`,true),
     vtile("Work",sh.length?hrs(sum(sh.map(shiftHours)))+" h":(off?"Day off":"None"),sh.map(s=>JOBS[s.job].label).join(", ")||null),
     vtile("Tasks",`${doneN} of ${tk.length}`,tk.length?hm(plan.taskM)+" planned":null)));
-  out.push(h("div",{class:"links"},gymCard(d)));
+  out.push(gymCard(d));
   if(d===today){const rc=rentCard();if(rc)out.push(rc);const sc=settleCard();if(sc)out.push(sc)}
   // wake and bed
   const wIn=inp("t-wake",wake,{type:"time","aria-label":"Wake-up time"}),bIn=inp("t-bed",fromMin(plan.endM),{type:"time","aria-label":"Bed time"});
@@ -1451,7 +1454,7 @@ function viewSettings(){
       const ok2=await wSet("settings/day",{wake:g("set-wake")||DAYDEF.wake,bed:g("set-bed")||DAYDEF.bed,book:g("set-book").trim()||DAYDEF.book,medMins:m,readMins:rd},"Day settings");
       st.textContent=ok1&&ok2&&ok3?"Settings saved.":"";
     }},"Save settings"):null,st);
-  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 28 Dec, gym on every day")];
+  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 28 Dec, gym choice on Today")];
 }
 
 /* =================== MARKETING =================== */

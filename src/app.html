@@ -119,6 +119,11 @@ a{color:var(--accent);font-weight:600}
 .habit b{font-size:.95rem} .habit span{font-size:.8rem;color:var(--muted)}
 .habit[aria-pressed="true"]{border-color:var(--good);background:color-mix(in srgb,var(--good) 12%,var(--surface))}
 .habit[aria-pressed="true"] b::before{content:"✓ ";color:var(--good)}
+.sets{display:flex;gap:8px;flex-wrap:wrap}
+.setbtn{all:unset;cursor:pointer;box-sizing:border-box;min-width:44px;min-height:44px;border-radius:50%;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-weight:700;display:flex;align-items:center;justify-content:center}
+.setbtn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.exrow{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.exrow input{width:84px}
 .tl{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .tl li{display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
 .tl li:first-child{border-top:0}
@@ -282,7 +287,7 @@ function bizTotals(entries,biz,ym){
   }
   return{inc,cost,profit:inc-cost,lkr};
 }
-function dayPlan(dayShifts,dayTasks,wake,bed,travel,wind=60){
+function dayPlan(dayShifts,dayTasks,wake,bed,travel,wind=60,manual=false){
   const wakeM=toMin(wake);let bedM=toMin(bed);if(bedM<=wakeM)bedM+=1440;
   const blocks=[];
   for(const s of dayShifts){
@@ -290,13 +295,17 @@ function dayPlan(dayShifts,dayTasks,wake,bed,travel,wind=60){
     const st=toMin(s.start)-Math.round((Number(s.early)||0)*60),en=toMin(s.start)+Math.round(((Number(s.hours)||0)+(Number(s.extra)||0))*60);
     blocks.push([st-travel,en+travel]);
   }
-  const endM=Math.max(bedM,...blocks.map(b=>b[1]+wind));
+  const shiftEnd=blocks.length?Math.max(...blocks.map(b=>b[1]+wind)):-1;
+  const taskEnds=dayTasks.filter(t=>t.time&&!t.done&&Number(t.mins)>0).map(t=>{let m=toMin(t.time);if(m<wakeM)m+=1440;return m+Number(t.mins)+30});
+  const taskEnd=taskEnds.length?Math.max(...taskEnds):-1;
+  const endM=manual?bedM:Math.max(bedM,shiftEnd,taskEnd);
+  const why=manual?"manual":endM===bedM?"usual":endM===shiftEnd?"shift":"task";
   const cl=blocks.map(([a,b])=>[Math.max(a,wakeM),Math.min(b,endM)]).filter(([a,b])=>b>a).sort((x,y)=>x[0]-y[0]);
   let busy=0,cur=null;
   for(const b of cl){if(!cur||b[0]>cur[1]){if(cur)busy+=cur[1]-cur[0];cur=[...b]}else cur[1]=Math.max(cur[1],b[1])}
   if(cur)busy+=cur[1]-cur[0];
   const taskM=dayTasks.reduce((t,x)=>t+(Number(x.mins)||0),0);
-  return{wakeM,endM,busy,taskM,free:Math.max(0,endM-wakeM-busy-taskM)};
+  return{wakeM,endM,why,busy,taskM,free:Math.max(0,endM-wakeM-busy-taskM)};
 }
 function streak(habits,key,today){
   const done=new Set(habits.filter(x=>x[key]).map(x=>x.id));
@@ -353,7 +362,7 @@ const COLLS=["accounts","shifts","payments","loans","entries","tasks","habits","
 const S={};COLLS.forEach(c=>S[c]=[]);
 const loaded=new Set();
 const ready=()=>loaded.size>=COLLS.length;
-let settings={...DEF},dayS={...DAYDEF},rentS={amount:400,card:null,day:15},settleS={from:null},habitList=[{k:"vit",n:"Vitamins"},{k:"fish",n:"Fish oil"}],budgets={},studyS={done:{},exam:{}};
+let settings={...DEF},dayS={...DAYDEF},rentS={amount:400,card:null,day:15},settleS={from:null},gymPlans=null,habitList=[{k:"vit",n:"Vitamins"},{k:"fish",n:"Fish oil"}],budgets={},studyS={done:{},exam:{}};
 let db=null,canWrite=true,dirty=false;
 const today=todayStr();
 const TABS=[["today","Today"],["shifts","Shifts"],["money","Money"],["chat","Assistant"],["more","More"]];
@@ -538,7 +547,7 @@ async function rollover(){
   }
   for(const t of S.tasks.filter(t=>t.repeat!=="daily"&&!t.done&&!t.noRoll&&t.date<today)){const{id,...r}=t;await rawSet("tasks/"+id,{...r,date:today,movedFrom:t.movedFrom||t.date})}
 }
-function dayInfo(d){const x=getLocal("days/"+d)||{};return{wake:x.wake||dayS.wake,bed:x.bed||dayS.bed}}
+function dayInfo(d){const x=getLocal("days/"+d)||{};return{wake:x.wake||dayS.wake,bed:x.bed||dayS.bed,manual:!!x.bed}}
 function settleCard(){
   if(new Date(today+"T12:00:00").getDay()!==3)return null;
   const cards=byKind("card").map(a=>[a,Math.max(0,nowP(a.id))]).filter(x=>x[1]>0);
@@ -576,12 +585,79 @@ function rentCard(){
   }},"Pay rent now");
   return h("div",{class:"card"},h("h2",{},when),h("div",{class:"meta"},`${fmtP(rentP)}: ${split}. Cash now ${fmtP(cashHas)}.`),btn);
 }
+/* =================== GYM =================== */
+const DEF_GYM=[
+ {k:"push",n:"Push",sub:"Chest, shoulders and triceps",ex:[
+  {n:"Machine Chest Press",sets:3,reps:"8-12",focus:"Overall chest thickness"},{n:"Incline Dumbbell Press",sets:3,reps:"8-12",focus:"Upper chest"},
+  {n:"Machine Shoulder Press",sets:3,reps:"8-12",focus:"Front and side deltoids"},{n:"Cable Lateral Raises",sets:3,reps:"12-15",focus:"Shoulder width"},
+  {n:"Pec Deck Machine Flyes",sets:3,reps:"12-15",focus:"Chest stretch and isolation"},{n:"Cable Tricep Pushdowns",sets:3,reps:"10-15",focus:"Triceps isolation"}]},
+ {k:"pull",n:"Pull",sub:"Back and biceps",ex:[
+  {n:"Lat Pulldowns",sets:3,reps:"8-12",focus:"Back width (lats)"},{n:"Seated Cable Rows",sets:3,reps:"8-12",focus:"Mid-back thickness"},
+  {n:"Single-Arm Dumbbell Rows",sets:3,reps:"8-12",focus:"Unilateral back strength"},{n:"Face Pulls",sets:3,reps:"12-15",focus:"Rear delts and posture"},
+  {n:"EZ Bar Curls",sets:3,reps:"10-15",focus:"Bicep mass"},{n:"Hammer Curls",sets:3,reps:"10-15",focus:"Brachialis and forearms"}]},
+ {k:"legs",n:"Legs",sub:"Quads, hamstrings, calves and core",ex:[
+  {n:"Leg Press",sets:3,reps:"8-12",focus:"Overall lower body"},{n:"Goblet Squats",sets:3,reps:"8-10",focus:"Quads and glutes"},
+  {n:"Leg Extensions",sets:3,reps:"10-15",focus:"Quadriceps isolation"},{n:"Lying Leg Curls",sets:3,reps:"10-15",focus:"Hamstrings isolation"},
+  {n:"Standing Calf Raises",sets:3,reps:"12-15",focus:"Calves"},{n:"Cable Crunches",sets:3,reps:"12-15",focus:"Core strength"}]}];
+const plansG=()=>gymPlans||DEF_GYM;
+const gymDoc=d=>((getLocal("days/"+d)||{}).gym)||{};
+const setGym=(d,patch,label)=>wMerge("days/"+d,{gym:{...gymDoc(d),...patch}},label);
+const exKey=n=>String(n).toLowerCase().replace(/[^a-z0-9]+/g,"_").slice(0,40);
+function gymNext(){
+  const P=plansG(),last=S.days.filter(x=>x.gym&&x.gym.plan&&x.gym.plan!=="rest"&&x.id<today).sort((a,b)=>a.id<b.id?1:-1)[0];
+  if(!last)return P[0];const i=P.findIndex(p=>p.k===last.gym.plan);return P[(i+1)%P.length]||P[0];
+}
+function gymCard(){
+  const g=gymDoc(today),P=plansG(),pl=P.find(p=>p.k===g.plan);
+  let line,sub;
+  if(g.plan==="rest"){line="Gym: rest day";sub=null}
+  else if(pl){const dn=pl.ex.filter((e,i)=>((g.sets||{})[pl.k]||[])[i]>=e.sets).length;line=`Gym today: ${pl.n}`;sub=g.done?"Workout finished":`${dn} of ${pl.ex.length} exercises done`}
+  else{line="Gym";sub=`Not chosen today. Next up: ${gymNext().n}`}
+  return h("button",{class:"link",type:"button",onclick:()=>go("gym")},h("b",{},line),sub?h("small",{},sub):null);
+}
+function viewGym(){
+  const d=today,g=gymDoc(d),P=plansG(),pl=P.find(p=>p.k===g.plan),wts=getLocal("settings/gymw")||{};
+  const out=[];
+  const wk=S.days.filter(x=>x.id>=weekStart(today)&&x.id<=today&&x.gym&&x.gym.done).length;
+  out.push(h("div",{class:"tiles"},vtile("Workouts this week",String(wk)),vtile("Next up",gymNext().n,"After your last workout")));
+  out.push(h("h2",{},"Today's workout"));
+  out.push(h("div",{class:"btns"},...P.map(p=>h("button",{class:g.plan===p.k?"btn":"btn ghost",type:"button",disabled:!canWrite,onclick:()=>setGym(d,{plan:p.k,done:false},"Gym: "+p.n)},p.n)),
+    h("button",{class:g.plan==="rest"?"btn":"btn ghost",type:"button",disabled:!canWrite,onclick:()=>setGym(d,{plan:"rest",done:false},"Gym: rest day")},"Rest day")));
+  if(!pl){out.push(h("div",{class:"meta"},g.plan==="rest"?"Rest day. Nothing to do.":"Choose a workout above. You don't have to go every day."));return out}
+  out.push(h("div",{class:"meta"},`${pl.n}: ${pl.sub}. Rest 90 to 120 seconds between sets. Move slowly and keep your back safe.`));
+  pl.ex.forEach((e,i)=>{
+    const cnt=((g.sets||{})[pl.k]||[])[i]||0,key=exKey(e.n);
+    const kg=inp("gw-"+i,wts[key]??"",{inputmode:"decimal",placeholder:"kg","aria-label":e.n+" weight in kg"});
+    kg.disabled=!canWrite;
+    kg.addEventListener("change",()=>{const v=num(kg.value);if(v===null||v>=0)wMerge("settings/gymw",{[key]:v===null?"":v},"Weight: "+e.n)});
+    const sets=h("div",{class:"sets"},...[...Array(e.sets)].map((_,j)=>h("button",{class:"setbtn",type:"button","aria-pressed":cnt>j?"true":"false","aria-label":`${e.n} set ${j+1}`,disabled:!canWrite,onclick:()=>{
+      const all={...(g.sets||{})},arr=[...(all[pl.k]||[])];while(arr.length<pl.ex.length)arr.push(0);arr[i]=cnt===j+1?j:j+1;all[pl.k]=arr;setGym(d,{sets:all},e.n)}},String(j+1))));
+    out.push(h("div",{class:"card"},h("div",{class:"exrow"},h("div",{},h("b",{},`${i+1}. ${e.n}`),h("div",{class:"hint"},`${e.sets} x ${e.reps} · ${e.focus}`)),kg),sets));
+  });
+  out.push(h("button",{class:g.done?"btn ghost":"btn",type:"button",disabled:!canWrite,onclick:()=>setGym(d,{done:!g.done},g.done?"Workout not finished":"Workout finished")},g.done?"Workout finished. Tap to undo":"Finish workout"));
+  out.push(h("div",{class:"meta"},"When you can do the top number of reps on all sets with clean form, add a little weight next time. Weights are saved for each exercise."));
+  if(canWrite)out.push(h("button",{class:"btn ghost small",type:"button",onclick:()=>openGymEdit(pl)},"Edit this workout"));
+  return out;
+}
+function openGymEdit(pl){
+  const err=h("div",{class:"err",role:"alert"});
+  const nm=inp("ge-name",pl.n,{maxlength:"30"});
+  const ta=h("textarea",{id:"ge-ex",rows:"10",style:"width:100%;font:inherit;padding:10px;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)"},pl.ex.map(e=>`${e.n} | ${e.sets} | ${e.reps} | ${e.focus}`).join("\n"));
+  const body=col(field("Workout name",nm),field("Exercises, one per line: name | sets | reps | focus",ta));
+  const acts=[h("button",{class:"btn",type:"button",onclick:async()=>{
+    const ex=ta.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l=>{const[a,b,c,dd]=l.split("|").map(x=>x.trim());return{n:a,sets:Math.max(1,Math.min(10,parseInt(b)||3)),reps:c||"8-12",focus:dd||""}}).filter(e=>e.n);
+    if(!ex.length){err.textContent="Add at least one exercise.";return}
+    const P=plansG().map(p=>p.k===pl.k?{...p,n:nm.value.trim()||p.n,ex}:p);
+    if(await wSet("settings/gym",{plans:P},"Workout edited"))closeSheet();
+  }},"Save"),h("button",{class:"btn ghost",type:"button",onclick:closeSheet},"Cancel")];
+  openSheet("Edit "+pl.n,body,acts,err);
+}
 function viewToday(){
-  const d=dayView,{wake,bed}=dayInfo(d);
+  const d=dayView,{wake,bed,manual}=dayInfo(d);
   const sh=S.shifts.filter(s=>s.date===d&&!JOBS[s.job]?.off);
   const off=S.shifts.some(s=>s.date===d&&JOBS[s.job]?.off);
   const tk=tasksOn(d).sort((a,b)=>(a.time||"99")<(b.time||"99")?-1:(a.time||"99")>(b.time||"99")?1:0);
-  const plan=dayPlan(sh,tk,wake,bed,settings.travel);
+  const plan=dayPlan(sh,tk,wake,bed,settings.travel,60,manual);
   const hb=getLocal("habits/"+d)||{};
   const out=[];
   out.push(h("div",{class:"monthnav"},
@@ -594,13 +670,15 @@ function viewToday(){
     vtile("Free time",hm(plan.free),`After shifts, travel and tasks`,true),
     vtile("Work",sh.length?hrs(sum(sh.map(shiftHours)))+" h":(off?"Day off":"None"),sh.map(s=>JOBS[s.job].label).join(", ")||null),
     vtile("Tasks",`${doneN} of ${tk.length}`,tk.length?hm(plan.taskM)+" planned":null)));
+  if(d===today)out.push(h("div",{class:"links"},gymCard()));
   if(d===today){const rc=rentCard();if(rc)out.push(rc);const sc=settleCard();if(sc)out.push(sc)}
   // wake and bed
-  const wIn=inp("t-wake",wake,{type:"time","aria-label":"Wake-up time"}),bIn=inp("t-bed",bed,{type:"time","aria-label":"Bed time"});
+  const wIn=inp("t-wake",wake,{type:"time","aria-label":"Wake-up time"}),bIn=inp("t-bed",fromMin(plan.endM),{type:"time","aria-label":"Bed time"});
   if(!canWrite){wIn.disabled=true;bIn.disabled=true}
-  wIn.addEventListener("change",()=>{if(wIn.value)wMerge("days/"+d,{wake:wIn.value},"Wake-up time")});
-  bIn.addEventListener("change",()=>{if(bIn.value)wMerge("days/"+d,{bed:bIn.value},"Bed time")});
+  wIn.addEventListener("change",async()=>{if(wIn.value){wIn.blur();await wMerge("days/"+d,{wake:wIn.value},"Wake-up time");render(true)}});
+  bIn.addEventListener("change",async()=>{if(bIn.value){bIn.blur();await wMerge("days/"+d,{bed:bIn.value},"Bed time");render(true)}});
   out.push(h("div",{class:"two"},field("Wake up",wIn),field("Bed time",bIn)));
+  if(manual&&canWrite)out.push(h("button",{class:"btn ghost small",type:"button",onclick:()=>wMerge("days/"+d,{bed:""},"Bed time back to automatic")},"Bed time set by you. Tap for automatic"));
   // habits
   const habitBtn=(key,title,sub)=>h("button",{class:"habit",type:"button","aria-pressed":hb[key]?"true":"false",onclick:()=>wMerge("habits/"+d,{[key]:!hb[key]},(hb[key]?"Unticked ":"Ticked ")+title)},
     h("b",{},title),h("span",{},sub));
@@ -626,9 +704,9 @@ function viewToday(){
     h("button",{class:"check",type:"button","aria-pressed":t.done?"true":"false","aria-label":(t.done?"Mark not done: ":"Mark done: ")+t.text,onclick:()=>toggleTask(t)},t.done?"✓":""),
     h("span",{class:"tx"},h("button",{type:"button",onclick:()=>openTask(d,t)},h("span",{},t.text)),h("small",{},[t.repeat==="daily"?"Every day":"",t.movedFrom&&!t.done?"Carried over from "+fmtShort(t.movedFrom):"",t.mins?hm(t.mins):"",t.tag&&t.tag!=="Personal"?t.tag:""].filter(Boolean).join(" · "))));
   tk.filter(t=>t.time).forEach(t=>items.push({t:t.time,el:taskLi(t)}));
-  let bedSet=toMin(bed);if(bedSet<=plan.wakeM)bedSet+=1440;
-  const bedShown=fromMin(plan.endM),late=plan.endM>bedSet;
-  items.push({k:plan.endM+1,t:bedShown,el:h("li",{},h("span",{class:"tm"},bedShown),h("span",{class:"tx"},"Bed",late?h("small",{},`1 hour after you get home (usual bed ${bed})`):null))});
+  const bedShown=fromMin(plan.endM);
+  const bedWhy=plan.why==="shift"?`1 hour after you get home (usual bed ${bed})`:plan.why==="task"?`30 min after your last task (usual bed ${bed})`:plan.why==="manual"?"Set by you":null;
+  items.push({k:plan.endM+1,t:bedShown,el:h("li",{},h("span",{class:"tm"},bedShown),h("span",{class:"tx"},"Bed",bedWhy?h("small",{},bedWhy):null))});
   const K=t=>{const m=toMin(t);return m<plan.wakeM?m+1440:m};
   items.forEach(i=>{if(i.k==null)i.k=K(i.t)});
   items.sort((a,b)=>a.k-b.k);
@@ -1373,7 +1451,7 @@ function viewSettings(){
       const ok2=await wSet("settings/day",{wake:g("set-wake")||DAYDEF.wake,bed:g("set-bed")||DAYDEF.bed,book:g("set-book").trim()||DAYDEF.book,medMins:m,readMins:rd},"Day settings");
       st.textContent=ok1&&ok2&&ok3?"Settings saved.":"";
     }},"Save settings"):null,st);
-  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 27 Dec, plan, no Cloud Studies")];
+  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 28 Dec, gym and bed time")];
 }
 
 /* =================== MARKETING =================== */
@@ -1419,7 +1497,7 @@ function viewMarketing(){
 }
 
 /* =================== MORE =================== */
-const PAGES=[["today","Today","Plan, free time, habits"],["week","Week","Tasks and shifts by day"],["habits","Habits","Meditation and reading"],
+const PAGES=[["today","Today","Plan, free time, habits"],["week","Week","Tasks and shifts by day"],["habits","Habits","Meditation and reading"],["gym","Gym","Push, Pull, Legs"],
   ["shifts","Shifts and Pay","Hours, Sam's pay check"],["money","Money","Spending, transfers, budgets"],["earnings","Earnings","What you received"],
   ["banks","Cash & Banks","Balances now"],["cards","Credit Cards","Owed, limits, due days"],["savings","Savings","In each bank"],
   ["owings","Lendings","Who owes who"],["budgets","Budgets","Monthly limits"],["biz","Businesses","Zeilan Paradise, Zeilan Apparel"],
@@ -1573,9 +1651,9 @@ async function sendChat(){
 }
 
 /* =================== APP SHELL =================== */
-const VIEWS={today:viewToday,week:viewWeek,habits:viewHabits,shifts:viewShifts,money:viewMoney,banks:viewBanks,cards:viewCards,savings:viewSavings,earnings:viewEarnings,
+const VIEWS={today:viewToday,week:viewWeek,habits:viewHabits,gym:viewGym,shifts:viewShifts,money:viewMoney,banks:viewBanks,cards:viewCards,savings:viewSavings,earnings:viewEarnings,
   budgets:viewBudgets,biz:viewBiz,owings:viewOwings,study:viewStudy,jobs:viewJobs,review:viewReview,summary:viewSummary,backup:viewBackup,marketing:viewMarketing,settings:viewSettings,more:viewMore,chat:viewChat};
-const TITLES={today:["Today",""],week:["Week","Tasks and shifts, Monday to Sunday"],habits:["Habits","Last 4 weeks"],shifts:["Shifts and Pay","Weeks run Monday to Sunday"],
+const TITLES={today:["Today",""],gym:["Gym","Push, Pull, Legs. Choose today's workout"],week:["Week","Tasks and shifts, Monday to Sunday"],habits:["Habits","Last 4 weeks"],shifts:["Shifts and Pay","Weeks run Monday to Sunday"],
   money:["Money","Everything in pounds"],banks:["Cash and Banks","Cash in hand and your bank accounts"],cards:["Credit Cards","What you owe on each card"],
   savings:["Savings","Held in each bank"],earnings:["Earnings","Pay and income received"],budgets:["Budgets","Monthly spending limits"],
   biz:["Businesses","Zeilan Paradise and Zeilan Apparel"],owings:["Lendings and owings","Who owes you, and who you owe"],study:["Cloud Studies","Your Azure path"],
@@ -1622,7 +1700,7 @@ render(true);
       S[c]=snap.docs.map(d=>({id:d.id,...d.data()}));
       if(c==="settings"){
         const g=id=>stripId(S.settings.find(x=>x.id===id))||{};
-        settings={...DEF,...g("pay")};dayS={...DAYDEF,...g("day")};rentS={amount:400,card:null,day:15,...g("rent")};settleS={from:null,...g("settle")};habitList=Array.isArray(g("habitlist").list)?g("habitlist").list:[{k:"vit",n:"Vitamins"},{k:"fish",n:"Fish oil"}];budgets=g("budgets");const st=g("study");studyS={done:st.done||{},exam:st.exam||{}};
+        settings={...DEF,...g("pay")};dayS={...DAYDEF,...g("day")};rentS={amount:400,card:null,day:15,...g("rent")};settleS={from:null,...g("settle")};gymPlans=Array.isArray(g("gym").plans)?g("gym").plans:null;habitList=Array.isArray(g("habitlist").list)?g("habitlist").list:[{k:"vit",n:"Vitamins"},{k:"fish",n:"Fish oil"}];budgets=g("budgets");const st=g("study");studyS={done:st.done||{},exam:st.exam||{}};
       }
       loaded.add(c);if(ready()){render();if(!rolled)rollover()}
     },()=>{loaded.add(c);setStatus("Lost connection to your data. Reload the page.",true);render()});

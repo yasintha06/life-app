@@ -603,24 +603,24 @@ const plansG=()=>gymPlans||DEF_GYM;
 const gymDoc=d=>((getLocal("days/"+d)||{}).gym)||{};
 const setGym=(d,patch,label)=>wMerge("days/"+d,{gym:{...gymDoc(d),...patch}},label);
 const exKey=n=>String(n).toLowerCase().replace(/[^a-z0-9]+/g,"_").slice(0,40);
-function gymNext(){
-  const P=plansG(),last=S.days.filter(x=>x.gym&&x.gym.plan&&x.gym.plan!=="rest"&&x.id<today).sort((a,b)=>a.id<b.id?1:-1)[0];
+function gymNext(d=today){
+  const P=plansG(),last=S.days.filter(x=>x.gym&&x.gym.plan&&x.gym.plan!=="rest"&&x.id<d).sort((a,b)=>a.id<b.id?1:-1)[0];
   if(!last)return P[0];const i=P.findIndex(p=>p.k===last.gym.plan);return P[(i+1)%P.length]||P[0];
 }
-function gymCard(){
-  const g=gymDoc(today),P=plansG(),pl=P.find(p=>p.k===g.plan);
+function gymCard(d=today){
+  const g=gymDoc(d),P=plansG(),pl=P.find(p=>p.k===g.plan);
   let line,sub;
   if(g.plan==="rest"){line="Gym: rest day";sub=null}
-  else if(pl){const dn=pl.ex.filter((e,i)=>((g.sets||{})[pl.k]||[])[i]>=e.sets).length;line=`Gym today: ${pl.n}`;sub=g.done?"Workout finished":`${dn} of ${pl.ex.length} exercises done`}
-  else{line="Gym";sub=`Not chosen today. Next up: ${gymNext().n}`}
+  else if(pl){const dn=pl.ex.filter((e,i)=>((g.sets||{})[pl.k]||[])[i]>=e.sets).length;line=d===today?`Gym today: ${pl.n}`:`Gym: ${pl.n}`;sub=g.done?"Workout finished":`${dn} of ${pl.ex.length} exercises done`}
+  else{line="Gym";sub=`${d===today?"Not chosen today":"Not chosen yet"}. Next up: ${gymNext(d).n}`}
   return h("button",{class:"link",type:"button",onclick:()=>go("gym")},h("b",{},line),sub?h("small",{},sub):null);
 }
 function viewGym(){
-  const d=today,g=gymDoc(d),P=plansG(),pl=P.find(p=>p.k===g.plan),wts=getLocal("settings/gymw")||{};
+  const d=dayView,g=gymDoc(d),P=plansG(),pl=P.find(p=>p.k===g.plan),wts=getLocal("settings/gymw")||{};
   const out=[];
-  const wk=S.days.filter(x=>x.id>=weekStart(today)&&x.id<=today&&x.gym&&x.gym.done).length;
-  out.push(h("div",{class:"tiles"},vtile("Workouts this week",String(wk)),vtile("Next up",gymNext().n,"After your last workout")));
-  out.push(h("h2",{},"Today's workout"));
+  const wk=S.days.filter(x=>x.id>=weekStart(d)&&x.id<=addDays(weekStart(d),6)&&x.gym&&x.gym.done).length;
+  out.push(h("div",{class:"tiles"},vtile("Workouts this week",String(wk)),vtile("Next up",gymNext(d).n,"After your last workout")));
+  out.push(h("h2",{},d===today?"Today's workout":"Workout for "+fmtDay(d)));
   out.push(h("div",{class:"btns"},...P.map(p=>h("button",{class:g.plan===p.k?"btn":"btn ghost",type:"button",disabled:!canWrite,onclick:()=>setGym(d,{plan:p.k,done:false},"Gym: "+p.n)},p.n)),
     h("button",{class:g.plan==="rest"?"btn":"btn ghost",type:"button",disabled:!canWrite,onclick:()=>setGym(d,{plan:"rest",done:false},"Gym: rest day")},"Rest day")));
   if(!pl){out.push(h("div",{class:"meta"},g.plan==="rest"?"Rest day. Nothing to do.":"Choose a workout above. You don't have to go every day."));return out}
@@ -670,7 +670,7 @@ function viewToday(){
     vtile("Free time",hm(plan.free),`After shifts, travel and tasks`,true),
     vtile("Work",sh.length?hrs(sum(sh.map(shiftHours)))+" h":(off?"Day off":"None"),sh.map(s=>JOBS[s.job].label).join(", ")||null),
     vtile("Tasks",`${doneN} of ${tk.length}`,tk.length?hm(plan.taskM)+" planned":null)));
-  if(d===today)out.push(h("div",{class:"links"},gymCard()));
+  out.push(h("div",{class:"links"},gymCard(d)));
   if(d===today){const rc=rentCard();if(rc)out.push(rc);const sc=settleCard();if(sc)out.push(sc)}
   // wake and bed
   const wIn=inp("t-wake",wake,{type:"time","aria-label":"Wake-up time"}),bIn=inp("t-bed",fromMin(plan.endM),{type:"time","aria-label":"Bed time"});
@@ -1451,7 +1451,7 @@ function viewSettings(){
       const ok2=await wSet("settings/day",{wake:g("set-wake")||DAYDEF.wake,bed:g("set-bed")||DAYDEF.bed,book:g("set-book").trim()||DAYDEF.book,medMins:m,readMins:rd},"Day settings");
       st.textContent=ok1&&ok2&&ok3?"Settings saved.":"";
     }},"Save settings"):null,st);
-  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 28 Dec, gym and bed time")];
+  return[body,h("div",{class:"meta"},"Never type card numbers, sort codes or account numbers into this app. Names and balances are enough."),h("div",{class:"meta"},"App version: 28 Dec, gym on every day")];
 }
 
 /* =================== MARKETING =================== */
@@ -1653,7 +1653,7 @@ async function sendChat(){
 /* =================== APP SHELL =================== */
 const VIEWS={today:viewToday,week:viewWeek,habits:viewHabits,gym:viewGym,shifts:viewShifts,money:viewMoney,banks:viewBanks,cards:viewCards,savings:viewSavings,earnings:viewEarnings,
   budgets:viewBudgets,biz:viewBiz,owings:viewOwings,study:viewStudy,jobs:viewJobs,review:viewReview,summary:viewSummary,backup:viewBackup,marketing:viewMarketing,settings:viewSettings,more:viewMore,chat:viewChat};
-const TITLES={today:["Today",""],gym:["Gym","Push, Pull, Legs. Choose today's workout"],week:["Week","Tasks and shifts, Monday to Sunday"],habits:["Habits","Last 4 weeks"],shifts:["Shifts and Pay","Weeks run Monday to Sunday"],
+const TITLES={today:["Today",""],gym:["Gym","Push, Pull, Legs. Pick a workout"],week:["Week","Tasks and shifts, Monday to Sunday"],habits:["Habits","Last 4 weeks"],shifts:["Shifts and Pay","Weeks run Monday to Sunday"],
   money:["Money","Everything in pounds"],banks:["Cash and Banks","Cash in hand and your bank accounts"],cards:["Credit Cards","What you owe on each card"],
   savings:["Savings","Held in each bank"],earnings:["Earnings","Pay and income received"],budgets:["Budgets","Monthly spending limits"],
   biz:["Businesses","Zeilan Paradise and Zeilan Apparel"],owings:["Lendings and owings","Who owes you, and who you owe"],study:["Cloud Studies","Your Azure path"],
